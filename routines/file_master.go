@@ -1,57 +1,60 @@
 package routines
 
 import (
-	"fmt"
-	"net/rpc"
-	"log"
-	"golang.org/x/crypto/ssh"
 	"cs425-mp2/util"
-	"strings"
+	"fmt"
+	"log"
+	"net/rpc"
 	"os/exec"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type FileMaster struct {
 	// main queue: store the requests that are waiting in the order they are received
-	Queue        	[]*Request
+	Queue []*Request
 	// write queue: keep track of write requests that are waiting
-	WriteQueue   	[]*Request
+	WriteQueue []*Request
 	// number of nodes that are currently reading the file
-	CurrentRead  	int
+	CurrentRead int
 	// number of nodes that are currently writing the file
-	CurrentWrite 	int
-	Filename     	string
+	CurrentWrite int
+	Filename     string
 	// list of servant ip addresses
-	Servants     	[]string
+	Servants []string
 	// address of self. used to prevent errors in case fm = client
-	SelfAddr 	 	string
+	SelfAddr string
 	// TODO: remove this?
-	SshConfig 	 	*ssh.ClientConfig
-	FileServerPort 	int
-	SdfsFolder 		string
+	SshConfig       *ssh.ClientConfig
+	FileServerPort  int
+	SdfsFolder      string
 	LocalFileFolder string
+	FileServer      *FileService
 }
 
 type Request struct {
 	// type of request: read (R), write (W), delete (D)
-	Type      string
+	Type string
 	// a flag indicating whether the request is still in queue
-	InQueue   bool
+	InQueue bool
 	// how many rounds a write has been waiting for consecutive read
 	WaitRound int
 }
 
-func NewFileMaster(filename string, servants []string, sshConfig *ssh.ClientConfig, fileServerPort int, sdfsFolder string, localFileFlder string) *FileMaster {
-	selfAddr  := NodeIdToIP(SelfNodeId)
+func NewFileMaster(filename string, servants []string, sshConfig *ssh.ClientConfig, fileServerPort int, sdfsFolder string, localFileFlder string, fileServer *FileService) *FileMaster {
+	selfAddr := NodeIdToIP(SelfNodeId)
 	return &FileMaster{
-		CurrentRead:  		0,
-		CurrentWrite: 		0,
-		Filename:     		filename,
-		Servants: 			servants,
-		SshConfig: 			sshConfig,
-		SelfAddr: 			selfAddr,
-		FileServerPort: 	fileServerPort,
-		SdfsFolder:			sdfsFolder,
-		LocalFileFolder: 	localFileFlder,
+		CurrentRead:     0,
+		CurrentWrite:    0,
+		Filename:        filename,
+		Servants:        servants,
+		SshConfig:       sshConfig,
+		SelfAddr:        selfAddr,
+		FileServerPort:  fileServerPort,
+		SdfsFolder:      sdfsFolder,
+		LocalFileFolder: localFileFlder,
+		FileServer:      fileServer,
 	}
 }
 
@@ -125,7 +128,7 @@ func (fm *FileMaster) ReadFile(clientFilename, clientAddr string) error {
 
 func (fm *FileMaster) executeRead(clientFilename, clientAddr string) error {
 	fm.CurrentRead += 1
-	// every request in the wait queue has been forced to wait another one round because of 
+	// every request in the wait queue has been forced to wait another one round because of
 	// the read that is currently executing
 	for _, writeRequest := range fm.WriteQueue {
 		writeRequest.WaitRound += 1
@@ -137,7 +140,6 @@ func (fm *FileMaster) executeRead(clientFilename, clientAddr string) error {
 	localFilePath := fm.SdfsFolder + fm.Filename
 	remoteFilePath := fm.LocalFileFolder + clientFilename
 	util.CopyFileToRemote(localFilePath, remoteFilePath, clientAddr, fm.SshConfig)
-
 
 	fm.CurrentRead -= 1
 	fm.CheckQueue()
@@ -169,7 +171,7 @@ func (fm *FileMaster) ReplicateFile(clientAddr string) error {
 
 func (fm *FileMaster) executeReplicate(clientAddr string) error {
 	fm.CurrentRead += 1
-	// every request in the wait queue has been forced to wait another one round because of 
+	// every request in the wait queue has been forced to wait another one round because of
 	// the read that is currently executing
 	for _, writeRequest := range fm.WriteQueue {
 		writeRequest.WaitRound += 1
@@ -180,7 +182,6 @@ func (fm *FileMaster) executeReplicate(clientAddr string) error {
 	localFilePath := fm.SdfsFolder + fm.Filename
 	remoteFilePath := fm.SdfsFolder + fm.Filename
 	util.CopyFileToRemote(localFilePath, remoteFilePath, clientAddr, fm.SshConfig)
-
 
 	fm.CurrentRead -= 1
 	fm.CheckQueue()
@@ -195,7 +196,7 @@ func (fm *FileMaster) WriteFile(clientFilename, clientAddr string) error {
 			// if there is no other write pending, simply execute
 			if len(fm.WriteQueue) == 0 {
 				return fm.executeWrite(clientFilename, clientAddr)
-			} 
+			}
 		} else if request == nil {
 			// otherwise add to queue
 			request = &Request{
@@ -216,14 +217,14 @@ func (fm *FileMaster) executeWrite(clientFilename, clientAddr string) error {
 	fmt.Println("write" + fm.Filename)
 
 	clientIp := clientAddr
-	if (strings.Contains(clientAddr, ":")) {
+	if strings.Contains(clientAddr, ":") {
 		// if clientaddr has a port, get ip
 		clientIp = strings.Split(clientAddr, ":")[0]
 	} else {
 		// if clientaddr doesn't have a port, use the default port for file server
 		clientAddr = fmt.Sprintf("%s:%d", clientAddr, fm.FileServerPort)
 	}
-	if (clientIp != fm.SelfAddr) {
+	if clientIp != fm.SelfAddr {
 		// if client is not self, get the file from client
 		client, err := rpc.DialHTTP("tcp", clientAddr)
 		if err != nil {
@@ -233,9 +234,9 @@ func (fm *FileMaster) executeWrite(clientFilename, clientAddr string) error {
 		localFilePath := fm.LocalFileFolder + clientFilename
 		remoteFilePath := fm.SdfsFolder + fm.Filename
 		fromClientArgs := CopyArgs{
-			LocalFilePath: localFilePath, 
-			RemoteFilePath: remoteFilePath, 
-			RemoteAddr: fm.SelfAddr,
+			LocalFilePath:  localFilePath,
+			RemoteFilePath: remoteFilePath,
+			RemoteAddr:     fm.SelfAddr,
 		}
 		var reply string
 		initialCopyErr := client.Call("FileService.CopyFileToRemote", fromClientArgs, &reply)
@@ -278,7 +279,7 @@ func (fm *FileMaster) DeleteFile() error {
 			// if there is no other write pending, simply execute
 			if len(fm.WriteQueue) == 0 {
 				return fm.executeDelete()
-			} 
+			}
 		} else if request == nil {
 			// otherwise add to queue. treat delete same as write, so add it to write queue too
 			request = &Request{
@@ -309,5 +310,6 @@ func (fm *FileMaster) executeDelete() error {
 		client.Call("FileService.DeleteLocalFile", deleteArgs, &reply)
 		client.Close()
 	}
+	fm.FileServer.RemoveFromReport(fm.Filename)
 	return nil
 }

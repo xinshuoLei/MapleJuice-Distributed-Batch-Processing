@@ -1,47 +1,48 @@
 package routines
 
 import (
-	"net/rpc"
-	"golang.org/x/crypto/ssh"
 	"cs425-mp2/config"
 	"cs425-mp2/util"
 	"fmt"
 	"log"
+	"net/rpc"
 	"os"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type FileService struct {
-	Port 					int
-	SshConfig 				*ssh.ClientConfig
-	Filename2FileMaster 	map[string]*FileMaster
-	SdfsFolder 				string
-	LocalFileFolder			string
-	Report 					util.FileServerMetadataReport
+	Port                int
+	SshConfig           *ssh.ClientConfig
+	Filename2FileMaster map[string]*FileMaster
+	SdfsFolder          string
+	LocalFileFolder     string
+	Report              util.FileServerMetadataReport
 }
 
 type CopyArgs struct {
-	LocalFilePath 	string
-	RemoteFilePath 	string
-	RemoteAddr 		string
+	LocalFilePath  string
+	RemoteFilePath string
+	RemoteAddr     string
 }
 
 type RWArgs struct {
-	LocalFilename 	string
-	SdfsFilename 	string
-	ClientAddr 		string
+	LocalFilename string
+	SdfsFilename  string
+	ClientAddr    string
 }
 
 type CreateFMArgs struct {
-	Filename 	string
-	Servants 	[]string
+	Filename string
+	Servants []string
 }
 
 type DeleteArgs struct {
 	Filename string
 }
 
-func NewFileService(port int, homedir string, serverHostnames[]string) *FileService {
+func NewFileService(port int, homedir string, serverHostnames []string) *FileService {
 	MEMBERSHIP_SERVER_STARTED.Wait()
 
 	this := new(FileService)
@@ -52,13 +53,13 @@ func NewFileService(port int, homedir string, serverHostnames[]string) *FileServ
 			ssh.Password(config.SshPassword),
 		},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-		Timeout: 8 * time.Second,
+		Timeout:         8 * time.Second,
 	}
 	this.Filename2FileMaster = make(map[string]*FileMaster)
 	this.SdfsFolder = homedir + "/sdfs/"
 	this.LocalFileFolder = homedir + "/local/"
-	this.Report =  util.FileServerMetadataReport{
-		NodeId: SelfNodeId,
+	this.Report = util.FileServerMetadataReport{
+		NodeId:      SelfNodeId,
 		FileEntries: make([]util.FileInfo, 0),
 	}
 
@@ -68,7 +69,7 @@ func NewFileService(port int, homedir string, serverHostnames[]string) *FileServ
 	return this
 }
 
-func (this *FileService) Register(){
+func (this *FileService) Register() {
 	rpc.Register(this)
 }
 
@@ -125,16 +126,31 @@ func (this *FileService) CopyFileToRemote(args *CopyArgs, reply *string) error {
 }
 
 func (this *FileService) DeleteLocalFile(args *DeleteArgs, reply *string) error {
-	return util.DeleteFile(args.Filename, this.SdfsFolder)
+	err := util.DeleteFile(args.Filename, this.SdfsFolder)
+	if err != nil {
+		return err
+	}
+	this.RemoveFromReport(args.Filename)
+	return nil
 }
 
-func (this *FileService) CreateFileMaster(args *CreateFMArgs, reply *string) error{
-	fm := NewFileMaster(args.Filename, args.Servants, this.SshConfig, this.Port, this.SdfsFolder, this.LocalFileFolder)
+func (this *FileService) RemoveFromReport(filename string) {
+	currEntries := this.Report.FileEntries
+	for i, fileinfo := range currEntries {
+		if fileinfo.FileName == filename {
+			log.Println("found, removing")
+			this.Report.FileEntries = append(currEntries[:i], currEntries[i+1:]...)
+		}
+	}
+}
+
+func (this *FileService) CreateFileMaster(args *CreateFMArgs, reply *string) error {
+	fm := NewFileMaster(args.Filename, args.Servants, this.SshConfig, this.Port, this.SdfsFolder, this.LocalFileFolder, this)
 	this.Filename2FileMaster[args.Filename] = fm
 	return nil
 }
 
-func (this *FileService) ReportMetadata(args *string, reply *util.FileServerMetadataReport) error{
+func (this *FileService) ReportMetadata(args *string, reply *util.FileServerMetadataReport) error {
 	// TODO: check all files that are pending and change status
 
 	for i, fileInfo := range this.Report.FileEntries {
@@ -151,6 +167,8 @@ func (this *FileService) ReportMetadata(args *string, reply *util.FileServerMeta
 
 	reply.NodeId = SelfNodeId
 	reply.FileEntries = this.Report.FileEntries
+
+	log.Println(reply.FileEntries)
 
 	// log.Printf("Node %s reported self metadata info", reply.NodeId)
 
@@ -183,28 +201,28 @@ func (this *FileService) UpdateMetadata(nodeToFiles *util.NodeToFiles, reply *st
 			}
 		} else {
 			// new file
-			if (updatedFileInfo.IsMaster) {
+			if updatedFileInfo.IsMaster {
 				needToCreateFm = true
-			} else if (updatedFileInfo.FileStatus == util.WAITING_REPLICATION) {
+			} else if updatedFileInfo.FileStatus == util.WAITING_REPLICATION {
 				cluster := (*fileToClusters)[updatedFileInfo.FileName]
 				// failure repair
 				// when master's status == PENDING_FILE_UPLOAD, it indicates a new file is uploaded to sdfs
 				// fm will handle writing to all services, so there is no need to do anything
-				if (cluster.Master == nil){
+				if cluster.Master == nil {
 					log.Print("Warn: master is nil. Servant cannot replicate")
 				}
 
-				if (cluster.Master != nil && cluster.Master.FileStatus == util.COMPLETE) {
+				if cluster.Master != nil && cluster.Master.FileStatus == util.COMPLETE {
 					masterIp := NodeIdToIP(cluster.Master.NodeId)
 					client, err := rpc.DialHTTP("tcp", fmt.Sprintf("%s:%d", masterIp, config.RpcServerPort))
 					if err != nil {
 						log.Println("Error dailing master when trying to retrieve replica", err)
 						return err
 					}
-					args := &RWArgs {
+					args := &RWArgs{
 						LocalFilename: updatedFileInfo.FileName,
-						SdfsFilename: updatedFileInfo.FileName,
-						ClientAddr: NodeIdToIP(SelfNodeId),
+						SdfsFilename:  updatedFileInfo.FileName,
+						ClientAddr:    NodeIdToIP(SelfNodeId),
 					}
 					var reply string
 					client.Go("FileService.ReplicateFile", args, &reply, nil)
@@ -213,7 +231,7 @@ func (this *FileService) UpdateMetadata(nodeToFiles *util.NodeToFiles, reply *st
 			this.Report.FileEntries = append(this.Report.FileEntries, *updatedFileInfo)
 		}
 
-		if (needToCreateFm) {
+		if needToCreateFm {
 			createArgs := &CreateFMArgs{
 				Filename: updatedFileInfo.FileName,
 				Servants: util.GetServantIps(fileToClusters, updatedFileInfo.FileName),
