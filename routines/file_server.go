@@ -144,6 +144,15 @@ func (this *FileService) RemoveFromReport(filename string) {
 	}
 }
 
+func (this *FileService) ChangeReportStatusPendingDelete(filename string) {
+	for i, fileinfo := range this.Report.FileEntries  {
+		if fileinfo.FileName == filename {
+			log.Println("found, changing status")
+			this.Report.FileEntries[i].FileStatus = util.PENDING_DELETE
+		}
+	}
+}
+
 func (this *FileService) CreateFileMaster(args *CreateFMArgs, reply *string) error {
 	fm := NewFileMaster(args.Filename, args.Servants, this.SshConfig, this.Port, this.SdfsFolder, this.LocalFileFolder, this)
 	this.Filename2FileMaster[args.Filename] = fm
@@ -227,8 +236,11 @@ func (this *FileService) UpdateMetadata(nodeToFiles *util.NodeToFiles, reply *st
 					var reply string
 					client.Go("FileService.ReplicateFile", args, &reply, nil)
 				}
+			} 
+			cluster := (*fileToClusters)[updatedFileInfo.FileName]
+			if cluster.Master == nil || (cluster.Master != nil && cluster.Master.FileStatus != util.PENDING_DELETE) {
+				this.Report.FileEntries = append(this.Report.FileEntries, *updatedFileInfo)
 			}
-			this.Report.FileEntries = append(this.Report.FileEntries, *updatedFileInfo)
 		}
 
 		if needToCreateFm {

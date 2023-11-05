@@ -297,6 +297,7 @@ func (fm *FileMaster) DeleteFile() error {
 func (fm *FileMaster) executeDelete() error {
 	fmt.Println("delete" + fm.Filename)
 	util.DeleteFile(fm.Filename, fm.SdfsFolder)
+	fm.FileServer.ChangeReportStatusPendingDelete(fm.Filename)
 	for _, servant := range fm.Servants {
 		client, err := rpc.DialHTTP("tcp", fmt.Sprintf("%s:%d", servant, fm.FileServerPort))
 		if err != nil {
