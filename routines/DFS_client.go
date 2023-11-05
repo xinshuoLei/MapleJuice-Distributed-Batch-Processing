@@ -86,8 +86,6 @@ func GetFile(args []string) error {
 		return errors.New("Invalid parameteres for DFS GET command")
 	}
 
-	log.Println("entered get command")
-
 
 	fileMetadata := &DfsResponse{}
 	err := queryMetadataService(FILE_GET, remoteFileName, fileMetadata)
@@ -143,7 +141,7 @@ func GetFile(args []string) error {
 			log.Println("GET timeout")
 			return nil
 		default:
-			if ClientProgressTracker.IsMasterCompleted(remoteFileName, t) {
+			if ClientProgressTracker.IsMasterCompleted(localFileName, t) {
 				log.Print("Done\n\n")
 				return nil
 			}
