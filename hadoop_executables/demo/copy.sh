@@ -1,0 +1,9 @@
+scp $1  xinshuo3@fa23-cs425-3802.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3803.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3804.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3805.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3806.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3807.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3808.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3809.cs.illinois.edu:$1
+scp $1  xinshuo3@fa23-cs425-3810.cs.illinois.edu:$1
