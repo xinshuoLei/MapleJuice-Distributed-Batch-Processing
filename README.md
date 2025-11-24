@@ -1,4 +1,10 @@
+Final Project for CS 425 @ UIUC
+
+Collaboration with Robert Zhang
+
 # Instructions
+An overview of the project and its component can be found [here](https://github.com/xinshuoLei/MapleJuice-Distributed-Batch-Processing/blob/main/CS425%20MP4%20Report.pdf)
+
 ## Running the program
 1. Install Go
 2. Clone the repo and cd into project folder: `cd cs-425-mp-4`
